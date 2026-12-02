@@ -81,9 +81,12 @@ export async function getDashboard(bank: TopicWithQuestions[]): Promise<Dashboar
   if (!isSupabaseConfigured) return empty;
 
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  const user = auth.user;
-  if (!user) return empty;
+  // getClaims проверяет JWT локально (по JWKS), без похода на сервер авторизации, как getUser.
+  // Главная только читает свои данные под RLS, так что этого достаточно, а ответ приходит заметно быстрее.
+  const { data: auth } = await supabase.auth.getClaims();
+  const claims = auth?.claims;
+  if (!claims?.sub) return empty;
+  const user = { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
 
   const [{ data: rows }, { data: profile }, { data: activity }, { count: due }] = await Promise.all([
     supabase.from("level_progress").select("topic_id, level, status, best_score").eq("user_id", user.id),
@@ -119,7 +122,7 @@ export async function getDashboard(bank: TopicWithQuestions[]): Promise<Dashboar
   const todayRow = (activity ?? []).find((a) => a.day === today);
 
   return {
-    user: { email: user.email ?? "" },
+    user: { email: user.email },
     progress,
     passedLevels,
     totalLevels: empty.totalLevels,

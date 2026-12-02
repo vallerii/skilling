@@ -18,7 +18,9 @@ async function getBank() {
 
 export default async function Home() {
   const bank = await getBank();
-  // Пока читается сессия, показываем тот же экран с нулями — макет не прыгает
+  // Пока читается сессия, показываем тот же макет со скелетонами вместо цифр:
+  // при переходе между страницами Next.js сразу рисует этот fallback, и нули
+  // с «Войти» выглядели бы как вылет из аккаунта.
   return (
     <Suspense fallback={<HomeView bank={bank} dash={emptyDashboard(bank)} pending />}>
       <HomeWithData bank={bank} />
@@ -39,7 +41,7 @@ function HomeView({ bank, dash, pending = false }: { bank: TopicWithQuestions[];
       {/* Хедер закреплён; небо начинается под ним, поэтому у первого блока отрицательный отступ */}
       <SiteHeader>
         <Brand />
-        {!pending && <Account dash={dash} />}
+        {pending ? <AccountSkeleton /> : <Account dash={dash} />}
       </SiteHeader>
       <div className="relative isolate -mt-16 pt-16">
         <Sky />
@@ -52,7 +54,9 @@ function HomeView({ bank, dash, pending = false }: { bank: TopicWithQuestions[];
             {dash.next ? "Один техчек в день" : "Все уровни пройдены"}
           </h1>
           <p className="mt-3 max-w-[48ch] text-base leading-6 text-[#3c4a52] md:mt-5 md:text-xl md:leading-8">
-            {!dash.next
+            {pending
+              ? "Так собеседование перестаёт пугать."
+              : !dash.next
               ? "Босс-техчек открыт: 10 вопросов из всех тем."
               : dash.user
                 ? dash.streakDays > 0
@@ -65,19 +69,22 @@ function HomeView({ bank, dash, pending = false }: { bank: TopicWithQuestions[];
 
           {/* Статистика — строкой цифр с тонкими разделителями, без карточек */}
           <dl className="mt-8 grid max-w-[720px] grid-cols-2 gap-y-5 md:mt-10 md:flex md:gap-0 md:divide-x md:divide-[#18252e]/15">
-            <Figure label="уровней пройдено" value={dash.passedLevels} of={dash.totalLevels} />
-            <Figure label={`${plural(dash.streakDays, ["день", "дня", "дней"])} подряд`} value={dash.streakDays}>
+            <Figure label="уровней пройдено" value={pending ? null : dash.passedLevels} of={dash.totalLevels} />
+            <Figure
+              label={pending ? "дней подряд" : `${plural(dash.streakDays, ["день", "дня", "дней"])} подряд`}
+              value={pending ? null : dash.streakDays}
+            >
               <WeekStrip week={dash.week} />
             </Figure>
             <Figure
               label={accuracy !== null ? `ответов сегодня, ${accuracy}% верно` : "ответов сегодня"}
-              value={dash.today.answers}
+              value={pending ? null : dash.today.answers}
             />
-            <Figure label="XP сегодня" value={dash.today.xp} />
+            <Figure label="XP сегодня" value={pending ? null : dash.today.xp} />
           </dl>
 
           {dash.dueCount > 0 && <ReviewCall count={dash.dueCount} />}
-          {dash.next ? <NextMove bank={bank} dash={dash} /> : null}
+          {pending ? <NextMoveSkeleton /> : dash.next ? <NextMove bank={bank} dash={dash} /> : null}
         </section>
       </div>
 
@@ -173,12 +180,18 @@ function Footer({ bank, questionTotal, signedIn }: { bank: TopicWithQuestions[];
   );
 }
 
-function Figure({ label, value, of, children }: { label: string; value: number; of?: number; children?: ReactNode }) {
+/** value = null — данные ещё грузятся: на месте цифры серая плашка той же высоты. */
+function Figure({ label, value, of, children }: { label: string; value: number | null; of?: number; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-1 md:px-8 md:first:pl-0">
       <dt className="order-2 text-sm leading-5 text-[#3c4a52] md:whitespace-nowrap">{label}</dt>
       <dd className="tnum order-1 text-[32px] leading-9 text-[#18252e]">
-        {value}
+        {value === null ? (
+          <span aria-hidden className="inline-block h-8 w-12 animate-pulse rounded-lg bg-white/60 align-middle" />
+        ) : (
+          value
+        )}
+        {value === null && <span className="sr-only">загружается</span>}
         {of !== undefined && <span className="text-xl text-[#3c4a52]"> / {of}</span>}
       </dd>
       {children && <dd className="order-3 mt-1">{children}</dd>}
@@ -336,5 +349,34 @@ function Account({ dash }: { dash: Dashboard }) {
         </button>
       </form>
     </div>
+  );
+}
+
+/** Место под кнопки аккаунта, пока читается сессия: хедер не прыгает и не показывает «Войти». */
+function AccountSkeleton() {
+  if (!isSupabaseConfigured) return null;
+  return (
+    <div aria-hidden className="flex items-center gap-2">
+      <span className="h-10 w-28 animate-pulse rounded-full bg-raised/60" />
+      <span className="h-10 w-20 animate-pulse rounded-full bg-raised/60" />
+    </div>
+  );
+}
+
+/** Карточка «Следующий ход» до загрузки прогресса — без конкретного уровня. */
+function NextMoveSkeleton() {
+  return (
+    <section
+      aria-busy
+      aria-label="Загружаем следующий ход"
+      className="mt-10 grid gap-8 rounded-[32px] bg-raised p-6 md:mt-14 md:min-h-[300px] md:p-10"
+    >
+      <div className="flex flex-col gap-4" aria-hidden>
+        <span className="h-4 w-32 animate-pulse rounded bg-surface" />
+        <span className="h-9 w-64 max-w-full animate-pulse rounded-lg bg-surface" />
+        <span className="h-9 w-40 animate-pulse rounded-lg bg-surface" />
+        <span className="mt-4 h-14 w-full animate-pulse rounded-full bg-surface md:w-56" />
+      </div>
+    </section>
   );
 }
